@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>La Boîte à Histoires Magique</title>
+    <!-- Tailwind CSS pour le style -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome pour les icônes -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Font pour un style enfantin -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background-color: #F0F9FF;
+            overscroll-behavior: none; /* Empêche le refresh au swipe */
+        }
+        .pulse-anim {
+            animation: pulse-glow 2s infinite;
+        }
+        @keyframes pulse-glow {
+            0% { box-shadow: 0 0 0 0 rgba(147, 51, 234, 0.7); }
+            70% { box-shadow: 0 0 0 20px rgba(147, 51, 234, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(147, 51, 234, 0); }
+        }
+        /* Cacher la barre de scroll */
+        ::-webkit-scrollbar { width: 0px; background: transparent; }
+        
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #9333ea;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col items-center justify-center bg-gradient-to-b from-blue-200 to-purple-200">
+
+    <!-- Écran de Configuration -->
+    <div id="setup-screen" class="absolute z-50 inset-0 bg-white p-6 flex flex-col items-center justify-center transition-transform duration-500">
+        <h1 class="text-3xl text-purple-600 mb-6 font-bold text-center">⚙️ Configuration</h1>
+        
+        <div class="w-full max-w-md space-y-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700">Clé API Gemini</label>
+                <input type="password" id="api-key-input" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-3 border focus:border-purple-500 focus:ring-purple-500" placeholder="Collez votre clé API ici">
+            </div>
+
+            <div class="bg-purple-50 p-4 rounded-xl space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-gray-700 font-medium">✨ Voix Magique (Gemini)</span>
+                    <input type="checkbox" id="use-gemini-tts" checked class="w-5 h-5 text-purple-600 rounded">
+                </div>
+                <div class="flex items-center justify-between">
+                    <span class="text-gray-700 font-medium">🎨 Illustrations (Imagen)</span>
+                    <input type="checkbox" id="use-imagen" checked class="w-5 h-5 text-purple-600 rounded">
+                </div>
+                <p class="text-xs text-gray-500 mt-1">Désactivez si vous voulez économiser les quotas de l'API.</p>
+            </div>
+
+            <button onclick="saveConfig()" class="w-full bg-purple-600 text-white py-3 rounded-xl font-bold text-lg shadow-lg hover:bg-purple-700 active:scale-95 transition">
+                Démarrer la Magie ✨
+            </button>
+        </div>
+    </div>
+
+    <!-- Interface Principale -->
+    <div id="main-app" class="relative w-full h-full max-w-lg flex flex-col p-4 hidden">
+        
+        <!-- Header -->
+        <div class="flex justify-between items-center mb-4">
+            <button onclick="toggleSettings()" class="text-gray-400 p-2"><i class="fas fa-cog"></i></button>
+            <div class="text-purple-600 font-bold text-xl">✨ Boîte à Histoires</div>
+            <div id="nfc-status" class="text-red-400"><i class="fas fa-wifi"></i></div>
+        </div>
+
+        <!-- Zone Visuelle Centrale -->
+        <div class="flex-1 flex flex-col items-center justify-center space-y-6">
+            
+            <!-- Avatar / Image du personnage -->
+            <div id="visual-container" class="relative w-72 h-72 rounded-3xl bg-white border-8 border-purple-200 flex items-center justify-center shadow-xl overflow-hidden transition-all duration-500">
+                <div id="idle-visual" class="text-center">
+                    <i class="fas fa-box-open text-6xl text-purple-300 mb-2"></i>
+                    <p class="text-purple-400 font-bold px-4">Pose une figurine sur la boîte !</p>
+                </div>
+                
+                <!-- Loading Overlay pour l'image -->
+                <div id="image-loader" class="absolute inset-0 bg-white/80 flex flex-col items-center justify-center hidden z-10">
+                    <div class="loader mb-2"></div>
+                    <span class="text-purple-500 text-sm font-bold animate-pulse">Je dessine...</span>
+                </div>
+
+                <img id="story-image" src="" class="absolute inset-0 w-full h-full object-cover hidden transition-opacity duration-1000" alt="Illustration">
+            </div>
+
+            <!-- Visualisation Audio (Barres qui bougent) -->
+            <div id="audio-viz" class="h-12 flex items-end justify-center gap-1 hidden">
+                <div class="w-2 bg-purple-500 rounded-t animate-[bounce_1s_infinite] h-4"></div>
+                <div class="w-2 bg-purple-500 rounded-t animate-[bounce_1.2s_infinite] h-8"></div>
+                <div class="w-2 bg-purple-500 rounded-t animate-[bounce_0.8s_infinite] h-6"></div>
+                <div class="w-2 bg-purple-500 rounded-t animate-[bounce_1.1s_infinite] h-10"></div>
+                <div class="w-2 bg-purple-500 rounded-t animate-[bounce_0.9s_infinite] h-5"></div>
+            </div>
+
+            <!-- Zone de texte (Sous-titres ou debug) -->
+            <div id="story-text" class="w-full bg-white/60 backdrop-blur-sm rounded-xl p-4 text-center text-gray-700 font-medium h-32 overflow-y-auto text-lg leading-relaxed shadow-sm transition-all">
+                En attente d'une histoire...
+            </div>
+        </div>
+
+        <!-- Contrôles -->
+        <div class="mt-6 mb-4 grid grid-cols-3 gap-4">
+            <!-- Bouton NFC -->
+            <button onclick="startNFC()" id="btn-nfc" class="flex flex-col items-center justify-center bg-blue-100 hover:bg-blue-200 text-blue-600 p-4 rounded-2xl transition">
+                <i class="fas fa-wifi text-2xl mb-1"></i>
+                <span class="text-xs font-bold">Activer NFC</span>
+            </button>
+
+            <!-- Bouton Micro -->
+            <button onclick="toggleMic()" id="btn-mic" class="flex flex-col items-center justify-center bg-gray-100 text-gray-400 p-4 rounded-2xl transition scale-110 shadow-lg border-4 border-white">
+                <i class="fas fa-microphone text-3xl"></i>
+            </button>
+
+            <!-- Bouton Stop -->
+            <button onclick="stopStory()" class="flex flex-col items-center justify-center bg-red-100 hover:bg-red-200 text-red-600 p-4 rounded-2xl transition">
+                <i class="fas fa-stop text-2xl mb-1"></i>
+                <span class="text-xs font-bold">Arrêter</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Panel de Mapping -->
+    <div id="mapping-panel" class="fixed inset-0 bg-black/50 z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm">
+            <h3 class="text-xl font-bold mb-4 text-purple-600">Nouveau Tag Détecté !</h3>
+            <p class="text-gray-600 mb-4 text-sm">Ce tag (ID: <span id="new-tag-id" class="font-mono bg-gray-100 px-1 rounded">...</span>) est inconnu.</p>
+            
+            <label class="block text-sm font-bold text-gray-700 mb-1">C'est quel personnage ?</label>
+            <input type="text" id="character-name-input" class="w-full border rounded-lg p-2 mb-4" placeholder="ex: Le Lapin Bleu">
+            
+            <label class="block text-sm font-bold text-gray-700 mb-1">Type d'histoire préférée ?</label>
+            <select id="story-mood" class="w-full border rounded-lg p-2 mb-6">
+                <option value="drôle">Drôle et rigolote</option>
+                <option value="aventure">Aventure courageuse</option>
+                <option value="calme">Douce pour dormir</option>
+                <option value="éducatif">Pour apprendre des choses</option>
+            </select>
+
+            <div class="flex gap-2">
+                <button onclick="closeMapping()" class="flex-1 py-2 text-gray-500">Annuler</button>
+                <button onclick="saveMapping()" class="flex-1 bg-purple-600 text-white rounded-lg py-2 font-bold">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration ---
+        let GEMINI_API_KEY = localStorage.getItem('gemini_key') || "";
+        let USE_GEMINI_TTS = localStorage.getItem('use_gemini_tts') === 'true';
+        let USE_IMAGEN = localStorage.getItem('use_imagen') === 'true';
+        
+        let TAG_DB = JSON.parse(localStorage.getItem('tag_db') || '{}');
+        
+        // Audio
+        let synth = window.speechSynthesis;
+        let audioContext = null;
+        let currentAudioSource = null; // Pour stopper Gemini TTS
+        
+        // Recognition
+        let recognition = null;
+        let isListening = false;
+        
+        // State
+        let currentCharacter = null;
+        let chatHistory = [];
+        let nfcReader = null;
+
+        // --- Initialisation ---
+        window.onload = () => {
+            if(GEMINI_API_KEY) {
+                document.getElementById('setup-screen').classList.add('hidden');
+                document.getElementById('main-app').classList.remove('hidden');
+                document.getElementById('api-key-input').value = GEMINI_API_KEY;
+                document.getElementById('use-gemini-tts').checked = USE_GEMINI_TTS;
+                document.getElementById('use-imagen').checked = USE_IMAGEN;
+            }
+            initSpeechRecognition();
+        };
+
+        function saveConfig() {
+            const key = document.getElementById('api-key-input').value;
+            USE_GEMINI_TTS = document.getElementById('use-gemini-tts').checked;
+            USE_IMAGEN = document.getElementById('use-imagen').checked;
+
+            if(key) {
+                GEMINI_API_KEY = key;
+                localStorage.setItem('gemini_key', key);
+                localStorage.setItem('use_gemini_tts', USE_GEMINI_TTS);
+                localStorage.setItem('use_imagen', USE_IMAGEN);
+                
+                document.getElementById('setup-screen').classList.add('hidden');
+                document.getElementById('main-app').classList.remove('hidden');
+            }
+        }
+
+        function toggleSettings() {
+            document.getElementById('setup-screen').classList.remove('hidden');
+            document.getElementById('main-app').classList.add('hidden');
+        }
+
+        // --- NFC (WebNFC API) ---
+        async function startNFC() {
+            const statusIcon = document.getElementById('nfc-status');
+            const btn = document.getElementById('btn-nfc');
+
+            if (!('NDEFReader' in window)) {
+                alert("NFC non supporté. Utilisez Chrome Android en HTTPS.");
+                return;
+            }
+
+            try {
+                // Initialiser l'AudioContext sur un geste utilisateur pour qu'il soit prêt
+                if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioContext.state === 'suspended') audioContext.resume();
+
+                nfcReader = new NDEFReader();
+                await nfcReader.scan();
+                
+                statusIcon.className = "text-green-500 animate-pulse";
+                btn.classList.add("bg-green-100", "text-green-600");
+                btn.innerHTML = '<i class="fas fa-wifi text-2xl mb-1"></i><span class="text-xs font-bold">Scan actif</span>';
+                
+                nfcReader.onreading = event => {
+                    const serialNumber = event.serialNumber;
+                    handleTagDetection(serialNumber);
+                };
+                
+                speak("Je cherche des figurines magiques !");
+
+            } catch (error) {
+                console.error(error);
+                statusIcon.className = "text-red-500";
+                alert("Erreur NFC: " + error);
+            }
+        }
+
+        function handleTagDetection(id) {
+            if (TAG_DB[id]) {
+                const charData = TAG_DB[id];
+                launchStoryMode(charData);
+            } else {
+                openMappingPanel(id);
+            }
+        }
+
+        // --- Gestion des Tags (Mapping) ---
+        let pendingTagId = null;
+
+        function openMappingPanel(id) {
+            pendingTagId = id;
+            document.getElementById('new-tag-id').innerText = id;
+            document.getElementById('mapping-panel').classList.remove('hidden');
+            speak("Oh, une nouvelle figurine ! Comment s'appelle-t-elle ?");
+        }
+
+        function saveMapping() {
+            const name = document.getElementById('character-name-input').value;
+            const mood = document.getElementById('story-mood').value;
+            
+            if (name && pendingTagId) {
+                TAG_DB[pendingTagId] = { name, mood };
+                localStorage.setItem('tag_db', JSON.stringify(TAG_DB));
+                closeMapping();
+                speak(`Enchanté ${name} ! C'est parti.`);
+                launchStoryMode(TAG_DB[pendingTagId]);
+            }
+        }
+
+        function closeMapping() {
+            document.getElementById('mapping-panel').classList.add('hidden');
+            pendingTagId = null;
+        }
+
+        // --- Mode Histoire (Gemini Text) ---
+        async function launchStoryMode(charData) {
+            stopStory();
+            currentCharacter = charData;
+            chatHistory = [];
+            
+            // UI Reset
+            document.getElementById('idle-visual').classList.add('hidden');
+            document.getElementById('story-image').classList.add('hidden'); // Cacher l'ancienne image
+            document.getElementById('visual-container').classList.add('pulse-anim', 'border-purple-500');
+            document.getElementById('story-text').innerText = `Génération de l'histoire de ${charData.name}...`;
+
+            const systemPrompt = `Tu es un conteur magique pour un enfant de 4 ans. 
+            L'enfant vient de poser la figurine "${charData.name}". 
+            Le style de l'histoire doit être: ${charData.mood}.
+            Raconte une histoire très courte (3-4 phrases max) et engageante.
+            Ne mets pas de titre. Parle directement à l'enfant. 
+            À la fin, pose une question simple.`;
+
+            await callGemini(systemPrompt, true); // True = générer aussi une image
+        }
+
+        async function handleChildResponse(childText) {
+            let prompt = "";
+            
+            // Correction du crash : Vérifier si un personnage est actif
+            if (currentCharacter) {
+                prompt = `L'enfant a répondu : "${childText}". 
+                Réponds en tant que le personnage ${currentCharacter.name} ou le narrateur.
+                Reste court (2 phrases max). Encouragement.`;
+            } else {
+                // Fallback si l'enfant parle sans personnage
+                prompt = `L'enfant a dit : "${childText}".
+                Tu es la boîte magique. L'enfant n'a pas encore posé de figurine.
+                Réponds gentiment et brièvement pour l'inviter à poser un personnage sur la boîte pour commencer une histoire.`;
+            }
+
+            await callGemini(prompt, false); // False = pas de nouvelle image à chaque phrase de chat
+        }
+
+        async function callGemini(prompt, generateImg) {
+            document.getElementById('audio-viz').classList.add('hidden');
+            chatHistory.push({ role: "user", parts: [{ text: prompt }] });
+
+            try {
+                // 1. Appel Texte
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${GEMINI_API_KEY}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: chatHistory,
+                        generationConfig: { temperature: 0.7, maxOutputTokens: 200 }
+                    })
+                });
+
+                const data = await response.json();
+                const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "Désolé, je n'ai pas compris.";
+                
+                chatHistory.push({ role: "model", parts: [{ text: text }] });
+                document.getElementById('story-text').innerText = text;
+
+                // 2. Lancer la parole (TTS)
+                speak(text);
+
+                // 3. Lancer l'image (Imagen) en parallèle si demandé
+                if (generateImg && USE_IMAGEN) {
+                    generateImage(text);
+                }
+
+            } catch (error) {
+                console.error("Erreur Gemini Text:", error);
+                document.getElementById('story-text').innerText = "Oups, problème de magie (API).";
+            }
+        }
+
+        // --- Image Generation (Imagen 3) ---
+        async function generateImage(storySegment) {
+            const imgLoader = document.getElementById('image-loader');
+            const imgElement = document.getElementById('story-image');
+            
+            imgLoader.classList.remove('hidden');
+            
+            try {
+                const prompt = `Illustration style livre pour enfants, dessin vectoriel mignon, couleurs pastels, doux: ${storySegment.substring(0, 300)}`;
+                
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${GEMINI_API_KEY}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        instances: [{ prompt: prompt }],
+                        parameters: { sampleCount: 1 }
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.predictions && data.predictions[0] && data.predictions[0].bytesBase64Encoded) {
+                    const base64 = data.predictions[0].bytesBase64Encoded;
+                    imgElement.src = `data:image/png;base64,${base64}`;
+                    imgElement.onload = () => {
+                        imgLoader.classList.add('hidden');
+                        imgElement.classList.remove('hidden');
+                    };
+                } else {
+                    throw new Error("Pas d'image retournée");
+                }
+            } catch (error) {
+                console.error("Erreur Imagen:", error);
+                imgLoader.classList.add('hidden');
+                // On laisse l'icône par défaut si erreur
+            }
+        }
+
+        // --- Synthèse Vocale (Smart TTS) ---
+        function speak(text) {
+            stopStory(); // Stop previous audio
+
+            // Si Gemini TTS est activé, on essaie
+            if (USE_GEMINI_TTS) {
+                speakWithGemini(text);
+            } else {
+                speakWithBrowser(text);
+            }
+        }
+
+        async function speakWithGemini(text) {
+            // Indiquer chargement audio
+            document.getElementById('visual-container').classList.add('scale-105');
+            
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${GEMINI_API_KEY}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: text }] }],
+                        generationConfig: {
+                            responseModalities: ["AUDIO"],
+                            speechConfig: {
+                                voiceConfig: {
+                                    prebuiltVoiceConfig: { voiceName: "Puck" } // Puck = enjoué
+                                }
+                            }
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                const part = data.candidates?.[0]?.content?.parts?.[0];
+                const audioBase64 = part?.inlineData?.data;
+                const mimeType = part?.inlineData?.mimeType || "audio/pcm; rate=24000";
+
+                if (!audioBase64) throw new Error("Pas d'audio");
+
+                // Decode Base64 to PCM
+                const binaryString = window.atob(audioBase64);
+                const len = binaryString.length;
+                const pcmBytes = new Uint8Array(len);
+                for (let i = 0; i < len; i++) {
+                    pcmBytes[i] = binaryString.charCodeAt(i);
+                }
+
+                // Extract sample rate
+                let sampleRate = 24000;
+                const rateMatch = mimeType.match(/rate=(\d+)/);
+                if (rateMatch) sampleRate = parseInt(rateMatch[1], 10);
+
+                // Convert raw PCM to WAV container
+                const wavBuffer = pcmToWav(pcmBytes, sampleRate);
+
+                if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioContext.state === 'suspended') await audioContext.resume();
+                
+                const audioBuffer = await audioContext.decodeAudioData(wavBuffer);
+                currentAudioSource = audioContext.createBufferSource();
+                currentAudioSource.buffer = audioBuffer;
+                currentAudioSource.connect(audioContext.destination);
+                
+                currentAudioSource.onended = () => {
+                    onSpeechEnd();
+                };
+
+                // Start Visuals
+                document.getElementById('audio-viz').classList.remove('hidden');
+                currentAudioSource.start(0);
+
+            } catch (error) {
+                console.error("Erreur Gemini TTS, fallback navigateur:", error);
+                speakWithBrowser(text); // Fallback
+            }
+        }
+
+        function speakWithBrowser(text) {
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'fr-FR';
+            utterance.rate = 0.9;
+            utterance.pitch = 1.1;
+
+            const voices = synth.getVoices();
+            const frVoice = voices.find(v => v.lang.includes('fr') && v.name.includes('Google'));
+            if (frVoice) utterance.voice = frVoice;
+
+            utterance.onstart = () => {
+                document.getElementById('audio-viz').classList.remove('hidden');
+                document.getElementById('visual-container').classList.add('scale-105');
+            };
+
+            utterance.onend = () => {
+                onSpeechEnd();
+            };
+
+            synth.speak(utterance);
+        }
+
+        function onSpeechEnd() {
+            document.getElementById('audio-viz').classList.add('hidden');
+            document.getElementById('visual-container').classList.remove('scale-105');
+            activateMicButtonVisual();
+        }
+
+        function stopStory() {
+            // Stop Web Speech
+            synth.cancel();
+            
+            // Stop Gemini Audio Source
+            if (currentAudioSource) {
+                try { currentAudioSource.stop(); } catch(e) {}
+                currentAudioSource = null;
+            }
+
+            document.getElementById('audio-viz').classList.add('hidden');
+            document.getElementById('visual-container').classList.remove('pulse-anim');
+            isListening = false;
+            if(recognition) recognition.stop();
+            updateMicButton(false);
+        }
+
+        // --- Reconnaissance Vocale (STT) ---
+        function initSpeechRecognition() {
+            if ('webkitSpeechRecognition' in window) {
+                recognition = new webkitSpeechRecognition();
+                recognition.continuous = false;
+                recognition.lang = 'fr-FR';
+                recognition.interimResults = false;
+
+                recognition.onstart = () => {
+                    isListening = true;
+                    updateMicButton(true);
+                };
+
+                recognition.onend = () => {
+                    isListening = false;
+                    updateMicButton(false);
+                };
+
+                recognition.onresult = (event) => {
+                    const transcript = event.results[0][0].transcript;
+                    document.getElementById('story-text').innerText = `Toi: "${transcript}"`;
+                    handleChildResponse(transcript);
+                };
+            } else {
+                document.getElementById('btn-mic').style.display = 'none';
+            }
+        }
+
+        function toggleMic() {
+            if (!recognition) return;
+            if (isListening) {
+                recognition.stop();
+            } else {
+                stopStory(); // Important : stop l'audio avant d'écouter
+                recognition.start();
+            }
+        }
+
+        function updateMicButton(active) {
+            const btn = document.getElementById('btn-mic');
+            if (active) {
+                btn.className = "flex flex-col items-center justify-center bg-red-500 text-white p-4 rounded-full transition scale-125 shadow-xl border-4 border-red-200 w-24 h-24 absolute bottom-24 left-1/2 transform -translate-x-1/2 z-20";
+                btn.innerHTML = '<i class="fas fa-ear-listen animate-pulse text-4xl"></i>';
+            } else {
+                btn.className = "flex flex-col items-center justify-center bg-white text-purple-500 p-4 rounded-2xl transition shadow-lg border-2 border-purple-100 hover:bg-purple-50";
+                btn.innerHTML = '<i class="fas fa-microphone text-3xl"></i>';
+            }
+        }
+
+        function activateMicButtonVisual() {
+            const btn = document.getElementById('btn-mic');
+            btn.classList.add('animate-bounce');
+            setTimeout(() => btn.classList.remove('animate-bounce'), 2000);
+        }
+
+        // Force voice loading chrome
+        window.speechSynthesis.onvoiceschanged = function() {
+            window.speechSynthesis.getVoices();
+        };
+
+        // --- Utilitaires Audio PCM -> WAV ---
+        function pcmToWav(pcmData, sampleRate) {
+            const numChannels = 1;
+            const bitsPerSample = 16;
+            const byteRate = sampleRate * numChannels * bitsPerSample / 8;
+            const blockAlign = numChannels * bitsPerSample / 8;
+            const wavHeader = new ArrayBuffer(44);
+            const view = new DataView(wavHeader);
+
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + pcmData.byteLength, true);
+            writeString(view, 8, 'WAVE');
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true); // 1 = PCM
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, byteRate, true);
+            view.setUint16(32, blockAlign, true);
+            view.setUint16(34, bitsPerSample, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, pcmData.byteLength, true);
+
+            const wavBuffer = new Uint8Array(44 + pcmData.byteLength);
+            wavBuffer.set(new Uint8Array(wavHeader), 0);
+            wavBuffer.set(pcmData, 44);
+
+            return wavBuffer.buffer;
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+    </script>
+</body>
+</html>
